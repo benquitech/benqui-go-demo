@@ -88,9 +88,13 @@ function currentUser(auth: AuthService) {
   return { id: u!.id, name: `${u!.firstName} ${u!.lastName}` };
 }
 
-function openSession(d: DemoData): CashSession | undefined {
-  return d.cashSessions.find((s) => s.status === 'OPEN');
+/** Caja abierta del usuario (cada uno tiene la suya). */
+function openSessionOf(d: DemoData, userId: string): CashSession | undefined {
+  return d.cashSessions.find((s) => s.status === 'OPEN' && s.openedBy === userId);
 }
+
+/** Efectivo cobrado en una venta (con recargos). */
+const cashOf = (s: Sale) => round2(s.payments.filter((p) => p.kind === 'CASH').reduce((t, p) => t + p.amount + p.surchargeAmount, 0));
 
 function addStock(d: DemoData, p: Product, type: StockMovementType, quantity: number, extra: Partial<StockMovement> = {}): void {
   if (!p.trackStock) return;
@@ -149,6 +153,15 @@ function summary(d: DemoData, session: CashSession): CashSummary {
   const incomes = sum('INCOME');
   const expenses = sum('EXPENSE');
   const withdrawals = sum('WITHDRAWAL');
+  // Anulaciones entre cajas: la devolución sale de la caja de quien anula.
+  const voidRefunds = round2(
+    d.sales.filter((s) => s.status === 'VOIDED' && s.voidCashSessionId === session.id && s.cashSessionId !== session.id).reduce((t, s) => t + cashOf(s), 0),
+  );
+  const voidedElsewhere = round2(
+    d.sales
+      .filter((s) => s.status === 'VOIDED' && s.cashSessionId === session.id && !!s.voidCashSessionId && s.voidCashSessionId !== session.id)
+      .reduce((t, s) => t + cashOf(s), 0),
+  );
   return {
     session,
     salesCount: sales.length,
@@ -158,7 +171,9 @@ function summary(d: DemoData, session: CashSession): CashSummary {
     incomes,
     expenses,
     withdrawals,
-    expectedCash: round2(session.openingAmount + cashSales + accountPaymentsCash + incomes - expenses - withdrawals),
+    voidRefunds,
+    voidedElsewhere,
+    expectedCash: round2(session.openingAmount + cashSales + accountPaymentsCash + incomes - expenses - withdrawals + voidedElsewhere - voidRefunds),
     movements: [...movements].reverse(),
   };
 }
@@ -315,15 +330,15 @@ class DemoCashApi extends CashApi {
 
   current() {
     return this.db.read((d) => {
-      const s = openSession(d);
+      const s = openSessionOf(d, currentUser(this.auth).id);
       return s ? summary(d, s) : null;
     });
   }
   open(openingAmount: number) {
     return this.db.write((d) => {
-      if (openSession(d)) fail(409, 'Ya hay una caja abierta.');
-      if (openingAmount < 0) fail(400, 'El monto inicial no puede ser negativo.');
       const u = currentUser(this.auth);
+      if (openSessionOf(d, u.id)) fail(409, 'Ya tenés una caja abierta.');
+      if (openingAmount < 0) fail(400, 'El monto inicial no puede ser negativo.');
       const s: CashSession = {
         id: id(),
         openedBy: u.id,
@@ -344,7 +359,7 @@ class DemoCashApi extends CashApi {
   }
   addMovement(type: CashMovementType, amount: number, reason: string) {
     return this.db.write((d) => {
-      const s = openSession(d) ?? fail(409, 'No hay una caja abierta.');
+      const s = openSessionOf(d, currentUser(this.auth).id) ?? fail(409, 'Abrí tu caja para registrar movimientos.');
       if (!(amount > 0)) fail(400, 'El monto debe ser mayor a cero.');
       if (!reason.trim()) fail(400, 'Indicá el motivo.');
       d.cashMovements.push({ id: id(), cashSessionId: s.id, type, amount, reason: reason.trim(), createdAt: nowIso() });
@@ -353,22 +368,52 @@ class DemoCashApi extends CashApi {
   }
   close(countedCash: number, notes: string | null) {
     return this.db.write((d) => {
-      const s = openSession(d) ?? fail(409, 'No hay una caja abierta.');
-      const sum = summary(d, s);
-      Object.assign(s, {
-        status: 'CLOSED',
-        closedAt: nowIso(),
-        closedByName: currentUser(this.auth).name,
-        expectedCash: sum.expectedCash,
-        countedCash,
-        difference: round2(countedCash - sum.expectedCash),
-        notes,
-      });
-      return { ...sum, session: s };
+      const s = openSessionOf(d, currentUser(this.auth).id) ?? fail(409, 'No tenés una caja abierta.');
+      return this.closeIn(d, s, countedCash, notes);
     });
   }
-  history() {
-    return this.db.read((d) => [...d.cashSessions].reverse());
+  history(userId?: string | null) {
+    return this.db.read((d) => {
+      const me = currentUser(this.auth);
+      // El cajero ve solo sus cajas; dueño y administrador, todas (o las de un usuario).
+      const owner = this.auth.isAdmin() ? (userId ?? null) : me.id;
+      return [...d.cashSessions].reverse().filter((s) => !owner || s.openedBy === owner);
+    });
+  }
+  openSessions() {
+    return this.db.read((d) => {
+      if (!this.auth.isAdmin()) fail(403, 'Solo el dueño o el administrador ven las cajas de los demás.');
+      return d.cashSessions
+        .filter((s) => s.status === 'OPEN')
+        .map((s) => {
+          const sum = summary(d, s);
+          return { session: s, expectedCash: sum.expectedCash, salesCount: sum.salesCount, salesTotal: sum.salesTotal };
+        });
+    });
+  }
+  closeSession(sessionId: string, countedCash: number, notes: string | null) {
+    return this.db.write((d) => {
+      if (!this.auth.isAdmin()) fail(403, 'Solo el dueño o el administrador pueden cerrar la caja de otro.');
+      const s = d.cashSessions.find((x) => x.id === sessionId) ?? fail(404, 'Caja no encontrada.');
+      if (s.status !== 'OPEN') fail(409, 'Esa caja ya está cerrada.');
+      return this.closeIn(d, s, countedCash, notes);
+    });
+  }
+
+  /** Cierre con arqueo; queda registrado quién la cerró. */
+  private closeIn(d: DemoData, s: CashSession, countedCash: number, notes: string | null): CashSummary {
+    if (countedCash < 0) fail(400, 'El efectivo contado no puede ser negativo.');
+    const sum = summary(d, s);
+    Object.assign(s, {
+      status: 'CLOSED',
+      closedAt: nowIso(),
+      closedByName: currentUser(this.auth).name,
+      expectedCash: sum.expectedCash,
+      countedCash,
+      difference: round2(countedCash - sum.expectedCash),
+      notes,
+    });
+    return { ...sum, session: s };
   }
 }
 
@@ -380,8 +425,8 @@ class DemoSalesApi extends SalesApi {
   create(input: SaleInput) {
     return this.db.write((d) => {
       const user = currentUser(this.auth);
-      const session = openSession(d);
-      if (d.settings.requireCashSession && !session) fail(409, 'Abrí la caja para poder vender.');
+      const session = openSessionOf(d, user.id);
+      if (d.settings.requireCashSession && !session) fail(409, 'Abrí tu caja para poder vender.');
       if (!input.items.length) fail(400, 'Agregá al menos un producto.');
 
       const saleId = id();
@@ -499,7 +544,13 @@ class DemoSalesApi extends SalesApi {
       const sale = d.sales.find((s) => s.id === saleId) ?? fail(404, 'Venta no encontrada.');
       if (sale.status === 'VOIDED') fail(409, 'La venta ya está anulada.');
       if (!reason.trim()) fail(400, 'Indicá el motivo de la anulación.');
-      Object.assign(sale, { status: 'VOIDED', voidedAt: nowIso(), voidReason: reason.trim() });
+      // La devolución en efectivo sale de la caja de quien anula; tarjeta o fiado se anulan sin caja.
+      let voidCashSessionId: string | null = null;
+      if (cashOf(sale) > 0) {
+        const mine = openSessionOf(d, currentUser(this.auth).id) ?? fail(409, 'Abrí tu caja para devolver el efectivo.');
+        voidCashSessionId = mine.id;
+      }
+      Object.assign(sale, { status: 'VOIDED', voidedAt: nowIso(), voidReason: reason.trim(), voidCashSessionId });
       for (const it of sale.items) {
         const p = it.productId ? d.products.find((x) => x.id === it.productId) : null;
         if (p) addStock(d, p, 'SALE_VOID', it.quantity, { saleId, notes: `Anulación venta #${sale.number}` });
@@ -516,6 +567,7 @@ class DemoSalesApi extends SalesApi {
 @Injectable()
 class DemoCustomersApi extends CustomersApi {
   private readonly db = inject(DemoDb);
+  private readonly auth = inject(AuthService);
 
   list(search?: string) {
     return this.db.read((d) => {
@@ -554,9 +606,9 @@ class DemoCustomersApi extends CustomersApi {
       const m = d.paymentMethods.find((x) => x.id === input.paymentMethodId) ?? fail(404, 'Medio de pago no encontrado.');
       if (!(input.amount > 0)) fail(400, 'El monto debe ser mayor a cero.');
       if (m.kind === 'ACCOUNT') fail(400, 'Elegí con qué paga.');
-      const session = openSession(d);
-      if (m.kind === 'CASH' && !session) fail(409, 'Abrí la caja para cobrar en efectivo.');
-      // cashSessionId: el cobro en efectivo entra en el arqueo de la caja abierta.
+      const session = openSessionOf(d, currentUser(this.auth).id);
+      if (m.kind === 'CASH' && !session) fail(409, 'Abrí tu caja para cobrar en efectivo.');
+      // cashSessionId: el cobro en efectivo entra en el arqueo de la caja de quien cobra.
       addAccount(d, c, { type: 'PAYMENT', amount: -round2(input.amount), paymentMethodId: m.id, paymentMethodName: m.name, cashSessionId: session?.id ?? null, notes: input.notes });
       return c;
     });
@@ -602,6 +654,16 @@ class DemoReportsApi extends ReportsApi {
           .sort((a, b) => b.total - a.total),
         byHour: [...hours].map(([hour, t]) => ({ hour, total: t })).sort((a, b) => a.hour - b.hour),
         topProducts: [...top.values()].sort((a, b) => b.total - a.total).slice(0, 10),
+        byUser: [
+          ...sales
+            .reduce((m, s) => {
+              const r = m.get(s.userId) ?? { userId: s.userId, name: s.userName, salesCount: 0, total: 0 };
+              r.salesCount++;
+              r.total = round2(r.total + s.total);
+              return m.set(s.userId, r);
+            }, new Map<string, { userId: string; name: string; salesCount: number; total: number }>())
+            .values(),
+        ].sort((a, b) => b.total - a.total),
       };
     });
   }

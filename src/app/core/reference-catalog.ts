@@ -30,6 +30,9 @@ export interface RefProduct {
   /** "500 ml", "118 g", "6 u". */
   presentation: string | null;
   saleUnit: 'UNIT';
+  /** Foto del catálogo (URL pública) y su crédito, si tiene. */
+  imageUrl: string | null;
+  imageCredit: string | null;
   /** Precio sugerido: el de la provincia pedida si hay datos, si no el nacional. */
   price: number;
   /** Provincia del precio, o null si es el nacional. */
@@ -83,6 +86,8 @@ function toProduct(p: any): RefProduct {
     category: p.category,
     presentation: p.presentation,
     saleUnit: 'UNIT',
+    imageUrl: p.imageUrl ?? null,
+    imageCredit: p.imageCredit ?? null,
     price: num(p.price),
     priceProvince: p.priceProvince,
     referencePrice: num(p.referencePrice),

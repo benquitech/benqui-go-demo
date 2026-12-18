@@ -13,7 +13,8 @@ export function money(n: number | null | undefined): string {
   if (n == null || Number.isNaN(n)) return '—';
   const v = round2(n);
   const s = Number.isInteger(v) ? intFmt.format(Math.abs(v)) : decFmt.format(Math.abs(v));
-  return `${v < 0 ? '−' : ''}$ ${s}`;
+  // Espacio que no se corta: "$" y el número quedan siempre en el mismo renglón.
+  return `${v < 0 ? '−' : ''}$ ${s}`;
 }
 
 /** Cantidad: "2" o "0,250 kg". */

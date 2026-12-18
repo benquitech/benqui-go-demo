@@ -14,62 +14,63 @@ import { DialogService } from '../../shared/dialog';
 import { ToastService } from '../../shared/toast';
 import { flagInvalid } from '../../shared/invalid';
 import { NumberField } from '../../shared/number-field';
-
-/** Achica la foto a máx. 240 px y la devuelve como data URL JPEG (liviana para guardar). */
-function resizeImage(file: File, max = 240): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, max / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.8));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('No se pudo leer la imagen.'));
-    };
-    img.src = url;
-  });
-}
+import { resizeImage } from '../../shared/image';
 
 const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','));
 
 @Component({
   selector: 'app-product-form-modal',
+  host: { '(document:keydown.escape)': 'zoom.set(false)' },
   imports: [NumberField, FormsModule, Modal, Icon, ProductThumb],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .photo { display: flex; align-items: center; gap: 14px; }
+    .zoom-btn { padding: 0; border: 0; background: none; border-radius: 18%; cursor: zoom-in; line-height: 0; }
+    .zoom-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 2px; }
+    .lightbox {
+      position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; padding: 24px;
+      background: rgba(15, 23, 42, 0.75); cursor: zoom-out;
+    }
+    .lightbox figure { margin: 0; display: grid; gap: 8px; justify-items: center; }
+    .lightbox img {
+      max-width: min(90vw, 640px); max-height: 80vh; object-fit: contain;
+      background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+    .lightbox .close {
+      position: absolute; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 999px; border: 0;
+      background: rgba(255, 255, 255, 0.15); color: #fff; display: grid; place-items: center; cursor: pointer;
+    }
     .photo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .file { position: relative; overflow: hidden; }
     .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-    .checks { display: flex; flex-wrap: wrap; gap: 18px; }
+    .checks { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+    /* Celular: los campos cortos de a dos (códigos, costo y margen, stocks); categoría y precio a lo ancho. */
+    @media (max-width: 640px) {
+      .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .pf-grid .wide { grid-column: 1 / -1; }
+      .pf-grid .hint { font-size: 0.72rem; }
+    }
     .margin { display: flex; align-items: center; gap: 6px; }
     .margin input { max-width: 90px; }
     .ref {
-      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px;
-      border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
-      background: color-mix(in srgb, var(--primary) 7%, white);
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px;
+      border-radius: 14px; border: 1px solid color-mix(in srgb, var(--cyan) 45%, transparent); background: #ecfeff;
     }
+    .ref-icon { width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; display: grid; place-items: center; background: var(--surface); color: var(--primary); }
+    .searching { display: inline-flex; align-items: center; gap: 6px; }
+    .star { color: #f59e0b; vertical-align: -3px; }
+    .photo { padding: 14px; border-radius: 16px; background: #fbfcfd; border: 1px solid var(--line); }
     .ref .txt { flex: 1 1 260px; display: flex; flex-direction: column; gap: 2px; }
   `,
   template: `
     <app-modal [title]="product() ? 'Editar producto' : 'Nuevo producto'" [width]="640" (closed)="cancel.emit()">
       <form id="prod-form" class="stack" (ngSubmit)="save()">
         @if (searching()) {
-          <div class="small muted" role="status">🔎 Buscando el código en los precios de SEPA…</div>
+          <div class="searching small muted" role="status"><app-icon name="search" [size]="15" /> Buscando el código en los precios de SEPA…</div>
         }
         @if (suggestion(); as r) {
           <div class="ref" role="status">
-            <span aria-hidden="true">🏷️</span>
+            <span class="ref-icon" aria-hidden="true"><app-icon name="tag" [size]="18" /></span>
             <div class="txt">
               <strong>{{ r.name }}</strong>
               <span class="small muted">
@@ -85,7 +86,13 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
           </div>
         }
         <div class="photo">
-          <app-product-thumb [product]="{ imageUrl: imageUrl() }" [category]="catalog.category(categoryId)" [size]="80" />
+          @if (imageUrl()) {
+            <button type="button" class="zoom-btn" (click)="zoom.set(true)" title="Ver la foto en grande" aria-label="Ver la foto en grande">
+              <app-product-thumb [product]="{ imageUrl: imageUrl() }" [size]="140" />
+            </button>
+          } @else {
+            <app-product-thumb [product]="{ imageUrl: null }" [size]="140" />
+          }
           <div class="stack" style="gap: 6px">
             <div class="photo-actions">
               <span class="btn btn-sm file">
@@ -96,7 +103,7 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
                 <button type="button" class="btn btn-sm btn-danger" (click)="imageUrl.set(null)"><app-icon name="trash" [size]="16" /> Quitar</button>
               }
             </div>
-            <span class="hint muted small">Sin foto se muestra el ícono y el color de la categoría.</span>
+            <span class="hint muted small">Podés sacarla con el celular o subir una imagen.</span>
           </div>
         </div>
 
@@ -105,13 +112,13 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
           <input id="pf-name" name="name" class="input" [(ngModel)]="name" placeholder="Ej: Coca-Cola 500 ml" autofocus autocomplete="off" />
         </div>
 
-        <div class="grid-3">
-          <div class="field">
+        <div class="grid-3 pf-grid">
+          <div class="field wide">
             <label for="pf-cat">Categoría</label>
             <select id="pf-cat" name="cat" class="input" [(ngModel)]="categoryId">
               <option [ngValue]="null">Sin categoría</option>
               @for (c of catalog.categories(); track c.id) {
-                <option [ngValue]="c.id">{{ c.icon }} {{ c.name }}</option>
+                <option [ngValue]="c.id">{{ c.name }}</option>
               }
             </select>
           </div>
@@ -133,7 +140,7 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
           </div>
         </div>
 
-        <div class="grid-3">
+        <div class="grid-3 pf-grid">
           <div class="field">
             <label for="pf-cost">Costo{{ saleUnit() === 'KG' ? ' por kg' : '' }}</label>
             <input appNumber id="pf-cost" name="cost" class="input input-money" inputmode="decimal" [ngModel]="costRaw" (ngModelChange)="onCost($event)" placeholder="$ 0" autocomplete="off" />
@@ -143,7 +150,7 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
             <input appNumber="1" allowNegative id="pf-margin" name="margin" class="input input-money" inputmode="decimal" [ngModel]="marginRaw" (ngModelChange)="onMargin($event)" placeholder="—" autocomplete="off" />
             <span class="hint">Tipealo y calcula el precio</span>
           </div>
-          <div class="field">
+          <div class="field wide">
             <label for="pf-price">Precio de venta{{ saleUnit() === 'KG' ? ' por kg' : '' }} *</label>
             <input appNumber id="pf-price" name="price" class="input input-money" inputmode="decimal" [ngModel]="priceRaw" (ngModelChange)="onPrice($event)" placeholder="$ 0" autocomplete="off" />
             <span class="hint">0 = precio libre (se tipea al vender)</span>
@@ -152,7 +159,7 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
 
         <label class="check"><input type="checkbox" name="track" [(ngModel)]="trackStock" /> Controla stock</label>
         @if (trackStock) {
-          <div class="grid-2">
+          <div class="grid-2 pf-grid">
             @if (!product()) {
               <div class="field">
                 <label for="pf-stock">Stock inicial</label>
@@ -167,7 +174,7 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
         }
 
         <div class="checks">
-          <label class="check"><input type="checkbox" name="fav" [(ngModel)]="isFavorite" /> ⭐ Favorito (aparece primero al vender)</label>
+          <label class="check"><input type="checkbox" name="fav" [(ngModel)]="isFavorite" /> <app-icon name="star" [size]="16" class="star" /> Favorito (aparece primero al vender)</label>
           <label class="check"><input type="checkbox" name="active" [(ngModel)]="isActive" /> Activo</label>
         </div>
 
@@ -184,6 +191,15 @@ const fmt = (n: number | null | undefined) => (n == null ? '' : String(n).replac
         <button type="submit" form="prod-form" class="btn btn-primary" [disabled]="busy()">Guardar</button>
       </div>
     </app-modal>
+
+    @if (zoom() && imageUrl(); as src) {
+      <div class="lightbox" role="dialog" aria-label="Foto del producto" (click)="zoom.set(false)">
+        <button type="button" class="close" (click)="zoom.set(false)" aria-label="Cerrar"><app-icon name="x" [size]="22" /></button>
+        <figure (click)="$event.stopPropagation()">
+          <img [src]="src" [alt]="name || 'Foto del producto'" />
+        </figure>
+      </div>
+    }
   `,
 })
 export class ProductFormModal implements OnInit {
@@ -203,6 +219,8 @@ export class ProductFormModal implements OnInit {
 
   protected readonly busy = signal(false);
   protected readonly imageUrl = signal<string | null>(null);
+  /** Foto ampliada (al tocarla). */
+  protected readonly zoom = signal(false);
   protected readonly saleUnit = signal<SaleUnit>('UNIT');
   /** Sugerencia del catálogo de precios de referencia para el código de barras (solo en altas). */
   protected readonly suggestion = signal<RefProduct | null>(null);
@@ -286,6 +304,8 @@ export class ProductFormModal implements OnInit {
       : undefined;
     if (local) this.categoryId = local.id;
     this.saleUnit.set('UNIT');
+    // La foto del catálogo, si no le puso una propia.
+    if (r.imageUrl && !this.imageUrl()) this.imageUrl.set(r.imageUrl);
     this.priceRaw = fmt(Math.round(r.price));
     this.refreshMargin();
     this.applied.set(true);

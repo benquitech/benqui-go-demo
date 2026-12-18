@@ -15,6 +15,8 @@ export interface DialogOptions {
   message: string;
   tone?: DialogTone;
   actions: DialogAction[];
+  /** false: no se cierra tocando afuera ni con Esc, solo con sus botones. */
+  dismissible?: boolean;
 }
 
 interface OpenDialog extends DialogOptions {
@@ -145,12 +147,12 @@ export class DialogHost {
 
   /** Clic en el fondo (no en la ventana): cancela. Sin valor de retorno: ver Modal.onBackdrop. */
   protected onBackdrop(e: MouseEvent): void {
-    if (e.target === e.currentTarget) this.svc.close(null);
+    if (e.target === e.currentTarget && this.svc.current()?.dismissible !== false) this.svc.close(null);
   }
 
   protected onEscape(e: Event): void {
     if (!this.svc.isOpen()) return;
     e.stopImmediatePropagation();
-    this.svc.close(null);
+    if (this.svc.current()?.dismissible !== false) this.svc.close(null);
   }
 }

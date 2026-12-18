@@ -134,8 +134,20 @@ export interface CashSummary {
   incomes: number;
   expenses: number;
   withdrawals: number;
+  /** Efectivo devuelto desde esta caja al anular ventas de otra caja (ya restado en expectedCash). */
+  voidRefunds: number;
+  /** Ventas en efectivo de esta caja que otro anuló desde la suya: el efectivo quedó acá (ya sumado). */
+  voidedElsewhere: number;
   expectedCash: number;
   movements: CashMovement[];
+}
+
+/** Caja abierta de la sucursal, para el dueño y el administrador. */
+export interface OpenCashSession {
+  session: CashSession;
+  expectedCash: number;
+  salesCount: number;
+  salesTotal: number;
 }
 
 export interface Customer {
@@ -204,6 +216,8 @@ export interface Sale {
   status: 'COMPLETED' | 'VOIDED';
   voidedAt: string | null;
   voidReason: string | null;
+  /** Caja de quien anuló (de ahí salió la devolución en efectivo). null si no hubo efectivo que devolver. */
+  voidCashSessionId?: string | null;
   notes: string | null;
   createdAt: string;
   items: SaleItem[];
@@ -235,4 +249,6 @@ export interface DailyReport {
   byCategory: { name: string; color: string; total: number }[];
   byHour: { hour: number; total: number }[];
   topProducts: { description: string; quantity: number; total: number }[];
+  /** Ventas de cada usuario en el día (cada uno vende con su caja). */
+  byUser: { userId: string; name: string; salesCount: number; total: number }[];
 }

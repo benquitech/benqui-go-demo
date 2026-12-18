@@ -2,22 +2,20 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { CatalogApi, SettingsApi } from '../../core/api';
 import { DemoDb } from '../../core/demo/demo-api';
-import { BusinessSettings, Category, PaymentMethod } from '../../core/models';
+import { BusinessSettings, Category, PaymentKind, PaymentMethod } from '../../core/models';
 import { parseAmount } from '../../core/money';
 import { CatalogStore } from '../../core/stores';
 import { environment } from '../../../environments/environment';
-import { Icon } from '../../shared/icon';
+import { Icon, IconName } from '../../shared/icon';
 import { Modal } from '../../shared/modal';
 import { DialogService } from '../../shared/dialog';
 import { ToastService } from '../../shared/toast';
 import { flagInvalid } from '../../shared/invalid';
 import { NumberField } from '../../shared/number-field';
+import { CATEGORY_ICONS, CATEGORY_ICON_KEYS, CategoryIcon } from '../../shared/category-icon';
 
-const EMOJIS = [
-  '🥤', '🧃', '🍺', '🍷', '☕', '🍬', '🍫', '🍭', '🍪', '🥨', '🍦', '🥛',
-  '🧀', '🍞', '🛒', '🚬', '🧴', '🧼', '🧻', '💊', '🩹', '👶', '🐶', '🔋',
-  '📱', '🎁', '✏️', '🍕',
-];
+const EMOJIS = CATEGORY_ICON_KEYS;
+// El color ya no se elige a mano: al crear una categoría se le asigna uno que no esté usado.
 const COLORS = ['#0ea5e9', '#ec4899', '#f59e0b', '#64748b', '#84cc16', '#38bdf8', '#a78bfa', '#14b8a6', '#f97316', '#ef4444', '#22c55e'];
 
 interface CategoryForm {
@@ -29,12 +27,15 @@ interface CategoryForm {
 
 @Component({
   selector: 'app-settings',
-  imports: [NumberField, FormsModule, Icon, Modal],
+  imports: [CategoryIcon, NumberField, FormsModule, Icon, Modal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './settings.scss',
   templateUrl: './settings.html',
+  host: { class: 'screen' },
 })
 export class Settings {
+  /** Ícono de cada tipo de medio de pago (los mismos que en Cobrar). */
+  protected readonly kindIcon: Record<PaymentKind, IconName> = { CASH: 'cash', DEBIT: 'card', CREDIT: 'card', TRANSFER: 'transfer', QR: 'qr', ACCOUNT: 'book' };
   private readonly settingsApi = inject(SettingsApi);
   private readonly catalogApi = inject(CatalogApi);
   private readonly toast = inject(ToastService);
@@ -43,7 +44,9 @@ export class Settings {
   protected readonly catalog = inject(CatalogStore);
   protected readonly demo = environment.demo;
   protected readonly emojis = EMOJIS;
-  protected readonly colors = COLORS;
+  protected iconLabel(key: string): string {
+    return CATEGORY_ICONS[key]?.label ?? key;
+  }
 
   /** Copia editable de la configuración. */
   protected form: BusinessSettings = { ...this.catalog.settings()! };

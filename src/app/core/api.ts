@@ -10,6 +10,7 @@ import {
   Customer,
   CustomerInput,
   DailyReport,
+  OpenCashSession,
   Page,
   PaymentMethod,
   Product,
@@ -65,13 +66,23 @@ export abstract class CatalogApi {
   abstract stockHistory(productId: string): Observable<StockMovement[]>;
 }
 
+/**
+ * Caja por usuario: cada uno abre, usa y cierra la suya. Ventas, cobros de fiado en efectivo,
+ * ingresos y retiros van a la caja de quien los hace.
+ */
 export abstract class CashApi {
-  /** Resumen de la caja abierta, o null si está cerrada. */
+  /** Resumen de la caja abierta del usuario, o null si no tiene una. */
   abstract current(): Observable<CashSummary | null>;
   abstract open(openingAmount: number): Observable<CashSummary>;
   abstract addMovement(type: CashMovementType, amount: number, reason: string): Observable<CashSummary>;
+  /** Cierra la caja propia. */
   abstract close(countedCash: number, notes: string | null): Observable<CashSummary>;
-  abstract history(): Observable<CashSession[]>;
+  /** Cajero: solo sus cajas. Dueño y administrador: todas (o las de `userId`). */
+  abstract history(userId?: string | null): Observable<CashSession[]>;
+  /** Cajas abiertas de la sucursal, incluida la propia (solo dueño y administrador). */
+  abstract openSessions(): Observable<OpenCashSession[]>;
+  /** Cierra la caja de otro usuario, por ej. un cajero que se fue sin cerrar (solo dueño y administrador). */
+  abstract closeSession(sessionId: string, countedCash: number, notes: string | null): Observable<CashSummary>;
 }
 
 export abstract class SalesApi {

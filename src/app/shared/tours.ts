@@ -21,8 +21,8 @@ export const TOURS: Record<string, TourStep[]> = {
     },
     {
       target: '[data-tour=cash-open]',
-      title: 'Primero, abrí la caja',
-      text: 'Escribí con cuánto cambio arrancás (o dejalo en $ 0) y tocá "Abrir caja". Sin caja abierta no se puede vender.',
+      title: 'Primero, abrí tu caja',
+      text: 'Cada usuario vende con su propia caja. Escribí con cuánto cambio arrancás (o dejalo en $ 0) y tocá "Abrir caja".',
       until: gone('[data-tour=cash-open]'),
       hint: 'Tocá "Abrir caja" para seguir',
     },
@@ -59,7 +59,7 @@ export const TOURS: Record<string, TourStep[]> = {
   caja: [
     {
       target: '[data-tour=cash-open-page]',
-      title: 'Abrí la caja',
+      title: 'Abrí tu caja',
       text: 'Contá el cambio con el que arrancás, escribilo y tocá "Abrir caja".',
       until: gone('[data-tour=cash-open-page]'),
       hint: 'Tocá "Abrir caja" para seguir',
@@ -78,6 +78,11 @@ export const TOURS: Record<string, TourStep[]> = {
       target: '[data-tour=cash-close]',
       title: 'Al terminar el turno',
       text: 'Cerrá la caja: contás el efectivo y te dice si sobra o falta. Podés imprimir el cierre.',
+    },
+    {
+      target: '[data-tour=cash-others]',
+      title: 'Las cajas de los demás',
+      text: 'Cada usuario vende con su propia caja. Acá ves las que están abiertas y, si alguien se fue sin cerrar, la cerrás vos contando el efectivo.',
     },
   ],
   productos: [

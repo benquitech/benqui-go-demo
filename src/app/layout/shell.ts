@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter } from 'rxjs';
+import { filter, firstValueFrom } from 'rxjs';
+import { CashApi } from '../core/api';
 import { AuthService } from '../core/auth.service';
 import { DemoDb } from '../core/demo/demo-api';
 import { CashStore, CatalogStore } from '../core/stores';
@@ -44,9 +45,10 @@ const NAV: NavItem[] = [
       @if (demo) {
         <span class="demo-pill" title="Modo demo: los datos se guardan solo en este navegador">DEMO</span>
       }
-      <div class="items" data-tour="nav">
-        @for (item of nav(); track item.path) {
-          <a [routerLink]="item.path" routerLinkActive="active" class="item">
+      <div class="items-wrap">
+      <div #navItems class="items" data-tour="nav">
+        @for (item of nav(); track item.path; let i = $index) {
+          <a [routerLink]="item.path" routerLinkActive="active" class="item" [class.extra]="i >= mobileMain" [title]="item.label">
             <span class="icon-wrap">
               <app-icon [name]="item.icon" [size]="22" />
               @if (item.path === '/caja' && cash.loaded()) {
@@ -59,6 +61,12 @@ const NAV: NavItem[] = [
             <span class="label">{{ item.label }}</span>
           </a>
         }
+        <!-- Celular: las primeras opciones quedan fijas y el resto se abre con "Más". -->
+        <button type="button" class="item more-btn" [class.active]="extraActive()" (click)="moreOpen.set(true)" aria-haspopup="menu" [attr.aria-expanded]="moreOpen()">
+          <span class="icon-wrap"><app-icon name="grid" [size]="22" /></span>
+          <span class="label">Más</span>
+        </button>
+      </div>
       </div>
       <div class="bottom">
         <div class="avatar" [title]="auth.displayName() + ' · ' + auth.user()?.role">{{ initials() }}</div>
@@ -77,6 +85,47 @@ const NAV: NavItem[] = [
         </button>
       </div>
     </nav>
+
+    @if (moreOpen()) {
+      <div class="menu-backdrop" (click)="moreOpen.set(false)"></div>
+      <div class="menu more-menu" role="menu" (keydown.escape)="moreOpen.set(false)">
+        <div class="who">
+          <span class="who-avatar" aria-hidden="true">{{ initials() }}</span>
+          <span class="grow">
+            <strong>{{ auth.displayName() }}</strong>
+            <span class="small muted">{{ auth.user()?.role }}</span>
+          </span>
+          @if (demo) {
+            <span class="demo-pill" title="Modo demo: los datos se guardan solo en este navegador">DEMO</span>
+          }
+        </div>
+        <div class="more-grid">
+          @for (item of extraNav(); track item.path) {
+            <a [routerLink]="item.path" routerLinkActive="active" class="more-item" (click)="moreOpen.set(false)">
+              <span class="mi-icon"><app-icon [name]="item.icon" [size]="22" /></span>
+              <span>{{ item.label }}</span>
+            </a>
+          }
+          @if (hasTour()) {
+            <button type="button" class="more-item" (click)="moreOpen.set(false); startTour(true)">
+              <span class="mi-icon"><app-icon name="help" [size]="22" /></span>
+              <span>Ayuda</span>
+            </button>
+          }
+          @if (demo) {
+            <button type="button" class="more-item" (click)="moreOpen.set(false); resetDemo()">
+              <span class="mi-icon"><app-icon name="refresh" [size]="22" /></span>
+              <span>Reiniciar</span>
+            </button>
+          }
+          <button type="button" class="more-item" (click)="moreOpen.set(false); logout()">
+            <span class="mi-icon"><app-icon name="logout" [size]="22" /></span>
+            <span>Salir</span>
+          </button>
+        </div>
+      </div>
+    }
+
     <main class="content">
       @if (catalog.loaded()) {
         <router-outlet />
@@ -99,6 +148,24 @@ export class Shell {
     const u = this.auth.user();
     return u ? (u.firstName[0] + (u.lastName[0] ?? '')).toUpperCase() : '';
   });
+  /** Celular: cuántas opciones quedan fijas en la barra de abajo; el resto va en "Más". */
+  protected readonly mobileMain = 4;
+  protected readonly moreOpen = signal(false);
+  protected readonly extraNav = computed(() => this.nav().slice(this.mobileMain));
+  /** La pantalla actual está dentro de "Más": se marca el botón. */
+  protected readonly extraActive = computed(() => this.extraNav().some((i) => i.path === '/' + this.section()));
+
+  /** Celular: el menú de abajo se desliza de costado. */
+  private readonly navItems = viewChild<ElementRef<HTMLElement>>('navItems');
+
+  /** Lleva a la vista la opción de la pantalla actual (si quedó escondida a un costado). */
+  private revealActiveNav(): void {
+    const el = this.navItems()?.nativeElement;
+    const active = el?.querySelector<HTMLElement>('.item.active');
+    if (!el || !active || el.scrollWidth <= el.clientWidth) return;
+    const left = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2;
+    el.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+  }
 
   private readonly router = inject(Router);
   private readonly tours = inject(TourService);
@@ -111,9 +178,13 @@ export class Shell {
     this.cash.refresh();
     const sub = this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe((e) => {
       this.tours.end();
+      this.moreOpen.set(false);
       this.section.set(this.sectionOf(e.urlAfterRedirects));
       this.startTour(false);
+      // Después de que routerLinkActive marque la opción.
+      setTimeout(() => this.revealActiveNav());
     });
+    afterNextRender(() => this.revealActiveNav());
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
     // Primera pantalla: espera a que el catálogo y la caja estén cargados.
     let checked = false;
@@ -124,22 +195,28 @@ export class Shell {
     });
   }
 
-  /** Al entrar: si la caja quedó abierta por otra persona, avisa y ofrece cerrarla. */
+  /**
+   * Al entrar el dueño o el administrador: si otros usuarios dejaron su caja abierta (por ej. un
+   * cajero que se fue sin cerrar), avisa y ofrece ir a cerrarlas. Cada uno vende con su propia caja.
+   */
   private async checkForeignCash(): Promise<void> {
-    const c = this.cash.current();
     const me = this.auth.user();
-    if (!c || !me || c.session.openedBy === me.id) return;
-    const opened = new Date(c.session.openedAt).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    if (!me || !this.auth.isAdmin()) return;
+    const open = await firstValueFrom(this.cashApi.openSessions()).catch(() => []);
+    const others = open.filter((o) => o.session.openedBy !== me.id);
+    if (!others.length) return;
+    const when = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const list = others.map((o) => `• ${o.session.openedByName}: abierta el ${when(o.session.openedAt)}, debería tener ${money(o.expectedCash)}`).join('\n');
     const r = await this.dialog.open({
       tone: 'warning',
-      title: 'La caja quedó abierta',
-      message: `La abrió ${c.session.openedByName} el ${opened} y debería tener ${money(c.expectedCash)} en efectivo.\n\nLo ideal es cerrarla (contando el efectivo) y abrir una nueva a tu nombre.`,
+      title: others.length === 1 ? 'Hay una caja abierta de otro usuario' : `Hay ${others.length} cajas abiertas de otros usuarios`,
+      message: `${list}\n\nCada uno vende con su propia caja. Si alguien se fue sin cerrar, podés cerrarla vos desde Caja (contando el efectivo).`,
       actions: [
-        { label: 'Cerrar esa caja', value: 'close', kind: 'primary', icon: 'lock' },
-        { label: 'Seguir con esta caja', value: 'keep' },
+        { label: 'Ver cajas abiertas', value: 'go', kind: 'primary', icon: 'cash' },
+        { label: 'Después', value: 'later' },
       ],
     });
-    if (r === 'close') this.router.navigate(['/caja'], { queryParams: { cerrar: 1 } });
+    if (r === 'go') this.router.navigateByUrl('/caja');
   }
 
   /** La guía se muestra sola la primera vez en cada pantalla; con force (botón Ayuda), siempre. */
@@ -168,6 +245,7 @@ export class Shell {
 
   private readonly dialog = inject(DialogService);
   private readonly cart = inject(Cart);
+  private readonly cashApi = inject(CashApi);
 
   protected async resetDemo(): Promise<void> {
     const ok = await this.dialog.confirm({
@@ -211,11 +289,11 @@ export class Shell {
       actions.push({ label: 'Seguir trabajando', value: 'stay', kind: 'ghost' });
       const r = await this.dialog.open({
         tone: 'warning',
-        title: 'Tenés la caja abierta',
+        title: 'Tenés tu caja abierta',
         message:
-          `La abrió ${c.session.openedByName} a las ${opened} y debería tener ${money(c.expectedCash)} en efectivo.\n\n` +
-          'Antes de salir, cerrala: contás el efectivo y queda registrado el turno, así quien entre después arranca con su propia caja.' +
-          (isAdmin ? '' : '\n\nSolo el dueño puede salir dejándola abierta.'),
+          `La abriste a las ${opened} y debería tener ${money(c.expectedCash)} en efectivo.\n\n` +
+          'Antes de salir, cerrala: contás el efectivo y queda registrado tu turno.' +
+          (isAdmin ? '' : '\n\nSi te vas sin cerrarla, la tiene que cerrar el dueño.'),
         actions,
       });
       if (r === 'close') {

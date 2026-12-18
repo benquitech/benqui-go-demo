@@ -52,6 +52,7 @@ export class TicketPrinter {
       `
       ${this.header(settings)}
       <div class="center big">CIERRE DE CAJA</div>
+      <div class="center">${esc(s.session.openedByName)}</div>
       <div class="small">Apertura: ${dateTime(s.session.openedAt)} (${esc(s.session.openedByName)})</div>
       ${s.session.closedAt ? `<div class="small">Cierre: ${dateTime(s.session.closedAt)} (${esc(s.session.closedByName)})</div>` : ''}
       <hr />
@@ -62,6 +63,8 @@ export class TicketPrinter {
       <div class="row"><span>Ingresos</span><span>${money(s.incomes)}</span></div>
       <div class="row"><span>Gastos</span><span>−${money(s.expenses)}</span></div>
       <div class="row"><span>Retiros</span><span>−${money(s.withdrawals)}</span></div>
+      ${s.voidedElsewhere ? `<div class="row"><span>Anuladas desde otra caja</span><span>${money(s.voidedElsewhere)}</span></div>` : ''}
+      ${s.voidRefunds ? `<div class="row"><span>Devoluciones de otras cajas</span><span>−${money(s.voidRefunds)}</span></div>` : ''}
       <hr />
       <div class="row big"><span>Efectivo esperado</span><span>${money(s.expectedCash)}</span></div>
       ${s.session.countedCash != null ? `<div class="row"><span>Contado</span><span>${money(s.session.countedCash)}</span></div><div class="row big"><span>Diferencia</span><span>${money(s.session.difference)}</span></div>` : ''}`,

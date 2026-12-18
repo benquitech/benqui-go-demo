@@ -1,4 +1,5 @@
 import { SEPA_PRODUCTS } from './sepa-products';
+import { CATALOG_IMAGES } from './catalog-images';
 import {
   AccountMovement,
   BusinessSettings,
@@ -30,7 +31,7 @@ export interface DemoData {
   sales: Sale[];
 }
 
-export const DEMO_VERSION = 4;
+export const DEMO_VERSION = 5;
 
 /** EAN-13 válido con prefijo argentino 779 a partir de un número correlativo. */
 function ean(n: number): string {
@@ -150,7 +151,7 @@ export function buildSeed(): DemoData {
     code,
     name,
     categoryId: `cat-${cat}`,
-    imageUrl: null,
+    imageUrl: CATALOG_IMAGES[sepaBarcodes.get(name) ?? ''] ?? null,
     saleUnit: unit,
     costPrice: cost || null,
     salePrice: price,

@@ -13,16 +13,18 @@ import { BulkPriceModal } from './bulk-price-modal';
 import { ProductFormModal } from './product-form-modal';
 import { StockModal } from './stock-modal';
 import { norm } from '../../core/text';
+import { CategoryIcon } from '../../shared/category-icon';
 
 
 const isLow = (p: Product) => p.trackStock && p.minStock != null && p.stock <= p.minStock;
 
 @Component({
   selector: 'app-products',
-  imports: [FormsModule, RouterLink, Icon, ProductThumb, MoneyPipe, QtyPipe, ProductFormModal, StockModal, BulkPriceModal],
+  imports: [CategoryIcon, FormsModule, RouterLink, Icon, ProductThumb, MoneyPipe, QtyPipe, ProductFormModal, StockModal, BulkPriceModal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './products.scss',
   templateUrl: './products.html',
+  host: { class: 'screen' },
 })
 export class Products {
   protected readonly catalog = inject(CatalogStore);
@@ -42,6 +44,9 @@ export class Products {
 
   protected readonly isLow = isLow;
   protected readonly lowCount = computed(() => this.catalog.lowStock().length);
+  protected readonly activeCount = computed(() => this.catalog.activeProducts().length);
+  /** Productos con la tilde "Activo" sacada (no aparecen en Vender). Los borrados no vienen. */
+  protected readonly inactiveCount = computed(() => this.catalog.products().length - this.activeCount());
 
   protected readonly rows = computed(() => {
     const words = norm(this.query().trim()).split(/\s+/).filter(Boolean);

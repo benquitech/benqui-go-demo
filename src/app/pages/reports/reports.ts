@@ -17,6 +17,7 @@ const METHOD_COLORS = ['#0e7490', '#16a34a', '#f59e0b', '#8b5cf6', '#ec4899', '#
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './reports.scss',
   templateUrl: './reports.html',
+  host: { class: 'screen' },
 })
 export class Reports {
   private readonly api = inject(ReportsApi);
@@ -42,6 +43,7 @@ export class Reports {
     return [...hs].sort((a, b) => a - b).map((h) => ({ hour: h, total: map.get(h) ?? 0, pct: ((map.get(h) ?? 0) / max) * 100 }));
   });
   protected readonly maxMethod = computed(() => Math.max(1, ...(this.report()?.byMethod ?? []).map((m) => m.total)));
+  protected readonly maxUser = computed(() => Math.max(1, ...(this.report()?.byUser ?? []).map((u) => u.total)));
   protected readonly maxCategory = computed(() => Math.max(1, ...(this.report()?.byCategory ?? []).map((m) => m.total)));
   protected readonly lowStock = computed(() => [...this.catalog.lowStock()].sort((a, b) => a.stock - (a.minStock ?? 0) - (b.stock - (b.minStock ?? 0))));
 

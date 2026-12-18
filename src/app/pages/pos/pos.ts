@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DatePipe } from '@angular/common';
 import { CashApi, SalesApi } from '../../core/api';
 import { Product, Sale } from '../../core/models';
 import { MoneyPipe, QtyPipe, parseAmount } from '../../core/money';
@@ -15,13 +16,14 @@ import { Cart, lineTotal } from './cart';
 import { PaymentModal, PaymentResult } from './payment-modal';
 import { VariableItemModal, VariableItemResult } from './variable-item-modal';
 import { NumberField } from '../../shared/number-field';
+import { CategoryIcon } from '../../shared/category-icon';
 
 const FAVORITES = '__fav';
 const ALL = '__all';
 
 @Component({
   selector: 'app-pos',
-  imports: [NumberField, FormsModule, Icon, Modal, ProductThumb, MoneyPipe, QtyPipe, PaymentModal, VariableItemModal],
+  imports: [CategoryIcon, NumberField, FormsModule, DatePipe, Icon, Modal, ProductThumb, MoneyPipe, QtyPipe, PaymentModal, VariableItemModal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './pos.html',
   styleUrl: './pos.scss',
@@ -39,6 +41,10 @@ export class Pos {
   private readonly tour = inject(TourService);
 
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('search');
+  /** Pestañas de categorías: sin barra de desplazamiento, con flechas cuando no entran. */
+  private readonly tabsEl = viewChild<ElementRef<HTMLElement>>('tabs');
+  protected readonly tabsLeft = signal(false);
+  protected readonly tabsRight = signal(false);
   protected readonly lineTotal = lineTotal;
   protected readonly FAVORITES = FAVORITES;
   protected readonly ALL = ALL;
@@ -56,12 +62,24 @@ export class Pos {
   protected readonly editingUnit = computed(() => this.cart.lines().find((l) => l.key === this.editQty())?.saleUnit ?? 'UNIT');
   /** Resalta la tarjeta "Abrir caja" cuando se intenta vender con la caja cerrada. */
   protected readonly flashCash = signal(false);
+  /** Modal para abrir la caja (se abre desde el aviso de arriba o al intentar vender con la caja cerrada). */
+  protected readonly cashOpening = signal(false);
+  /** Pantalla de celular (misma medida que el CSS): ahí el aviso de caja va en la franja de abajo. */
+  private readonly mobileQuery = window.matchMedia('(max-width: 720px)');
+  protected readonly mobile = signal(this.mobileQuery.matches);
   protected openingRaw = '';
   protected discountRaw = '';
   protected qtyRaw = '';
 
   protected readonly cashRequired = computed(() => !!this.catalog.settings()?.requireCashSession && this.cash.loaded() && !this.cash.isOpen());
-  protected readonly modalOpen = computed(() => !!this.variable() || this.paying() || !!this.lastSale() || this.discountOpen() || this.editQty() != null);
+  protected readonly modalOpen = computed(() => !!this.variable() || this.paying() || !!this.lastSale() || this.discountOpen() || this.editQty() != null || this.cashOpening());
+
+  /** Cuánto de cada producto ya está en la venta: se muestra en su tarjeta. */
+  protected readonly inCart = computed(() => {
+    const m = new Map<string, number>();
+    for (const l of this.cart.lines()) if (l.productId) m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity);
+    return m;
+  });
 
   protected readonly visible = computed(() => {
     const q = this.query().trim();
@@ -75,6 +93,44 @@ export class Pos {
 
   constructor() {
     afterNextRender(() => this.focusSearch());
+    // Las pestañas se recrean al buscar y volver: se observa cada vez su tamaño para mostrar u ocultar las flechas.
+    const observer = new ResizeObserver(() => this.updateTabArrows());
+    effect(() => {
+      observer.disconnect();
+      const el = this.tabsEl()?.nativeElement;
+      this.catalog.activeCategories();
+      if (!el) return;
+      observer.observe(el);
+      queueMicrotask(() => this.updateTabArrows());
+    });
+    const onMedia = (e: MediaQueryListEvent) => this.mobile.set(e.matches);
+    this.mobileQuery.addEventListener('change', onMedia);
+    inject(DestroyRef).onDestroy(() => {
+      observer.disconnect();
+      this.mobileQuery.removeEventListener('change', onMedia);
+    });
+  }
+
+  // ---------- Pestañas de categorías ----------
+
+  protected updateTabArrows(): void {
+    const el = this.tabsEl()?.nativeElement;
+    if (!el) return;
+    this.tabsLeft.set(el.scrollLeft > 2);
+    this.tabsRight.set(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }
+
+  protected scrollTabs(dir: 1 | -1): void {
+    const el = this.tabsEl()?.nativeElement;
+    el?.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: 'smooth' });
+  }
+
+  /** Rueda del mouse (vertical) sobre las pestañas: las desplaza de costado. */
+  protected onTabsWheel(e: WheelEvent): void {
+    const el = this.tabsEl()?.nativeElement;
+    if (!el || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaY;
   }
 
   // ---------- Buscador / lector ----------
@@ -127,7 +183,12 @@ export class Pos {
    */
   private ensureCashOpen(): boolean {
     if (!this.cashRequired()) return true;
-    this.toast.warning('La caja está cerrada. Escribí con cuánto cambio arrancás y tocá "Abrir caja" para empezar a vender.');
+    if (this.mobile()) {
+      // Celular: solo falta abrir la caja, se pide el cambio inicial directamente.
+      this.cashOpening.set(true);
+      return false;
+    }
+    this.toast.warning('Abrí tu caja para poder vender: escribí con cuánto cambio arrancás y tocá "Abrir caja".');
     this.flashCash.set(false);
     setTimeout(() => {
       this.flashCash.set(true);
@@ -145,6 +206,15 @@ export class Pos {
   }
 
   // ---------- Carrito ----------
+
+  /** Botón − de la tarjeta: uno menos de la última línea de ese producto (por kilo, la quita). */
+  protected decrease(p: Product): void {
+    const l = [...this.cart.lines()].reverse().find((x) => x.productId === p.id);
+    if (!l) return;
+    if (l.saleUnit === 'KG') this.cart.remove(l.key);
+    else this.cart.setQty(l.key, l.quantity - 1);
+    this.focusSearch();
+  }
 
   protected step(key: number, delta: number): void {
     const l = this.cart.lines().find((x) => x.key === key);
@@ -228,6 +298,8 @@ export class Pos {
           this.busy.set(false);
           this.paying.set(false);
           this.cart.clear();
+          // Venta nueva desde cero: sin la búsqueda anterior, con la grilla completa.
+          this.query.set('');
           this.lastSale.set(sale);
           this.catalog.reloadProducts();
           this.cash.refresh();
@@ -252,15 +324,22 @@ export class Pos {
   }
 
   protected openCash(): void {
+    if (this.busy()) return;
     const amount = parseAmount(this.openingRaw) ?? 0;
+    this.busy.set(true);
     this.cashApi.open(amount).subscribe({
       next: (c) => {
+        this.busy.set(false);
         this.cash.set(c);
         this.openingRaw = '';
+        this.cashOpening.set(false);
         this.toast.success('Caja abierta. ¡Buenas ventas!');
         this.focusSearch();
       },
-      error: (e) => this.toast.error(e),
+      error: (e) => {
+        this.busy.set(false);
+        this.toast.error(e);
+      },
     });
   }
 
@@ -309,6 +388,7 @@ export class Pos {
     this.paying.set(false);
     this.discountOpen.set(false);
     this.editQty.set(null);
+    this.cashOpening.set(false);
     this.focusSearch();
   }
 

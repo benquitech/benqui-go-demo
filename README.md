@@ -28,7 +28,7 @@ Las pantallas solo conocen los contratos de `src/app/core/api.ts`. `core/demo/de
 | Pantalla | Para qué |
 |---|---|
 | **Vender** | Buscador siempre activo (lector de código de barras), favoritos y categorías con fotos, carrito, cobro con vuelto, pago combinado y fiado |
-| **Caja** | Apertura con cambio inicial, ingresos/gastos/retiros, cierre con arqueo e impresión |
+| **Caja** | **Una caja por usuario** (como benqui-go-api): cada uno abre, usa y cierra la suya; ventas, cobros de fiado en efectivo, ingresos y retiros van a la caja de quien los hace. Arqueo e impresión del cierre. El dueño ve las cajas abiertas de los demás y puede cerrarlas. Al anular una venta en efectivo, la devolución sale de la caja de quien anula |
 | **Ventas** | Historial, detalle, reimprimir ticket, anular (solo dueño) |
 | **Productos** | Alta con foto, código de barras y código corto, venta por kilo, stock y alertas, aumentos masivos con redondeo |
 | **Fiado** | Clientes con cuenta corriente, pagos y recordatorio por WhatsApp |
