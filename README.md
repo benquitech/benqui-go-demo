@@ -11,7 +11,17 @@ npm install
 npm start          # http://localhost:4200
 ```
 
-En la pantalla de ingreso, los botones **Dueño** y **Cajero** entran a la demo con un clic (usuarios `admin` / `cajero`, contraseña `demo`).
+En la pantalla de ingreso se elige el perfil, **Dueño** o **Cajero**, y se entra con un toque: el demo no pide usuario ni contraseña (por dentro usa `admin` / `cajero` con contraseña `demo`). Con `environment.demo = false` se muestra el formulario de usuario y contraseña.
+
+## Link a la versión real
+
+`environment.realAppUrl` (`https://benqui-go.vercel.app/`, en los dos archivos de entorno) es la app real, con cuenta propia, período de prueba y suscripción. El demo la ofrece en 4 lugares, siempre en otra pestaña:
+- **Login:** "¿Lo querés para tu negocio? Probar gratis".
+- **Menú:** "Versión real" (en el celular, dentro de "Más").
+- **Precios:** en el aviso de "solo 10 productos por rubro".
+- **Ajustes → Modo demo:** "Ir a la versión real".
+
+Vacío = no se muestra ninguno.
 
 ## Modo demo (sin servidor)
 

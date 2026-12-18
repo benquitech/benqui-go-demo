@@ -13,6 +13,7 @@ import { ProductFormModal } from '../products/product-form-modal';
 import { RefMatch, UpdatePricesModal, priceDiff } from './update-prices-modal';
 import { ProductThumb } from '../../shared/product-thumb';
 import { CategoryIcon } from '../../shared/category-icon';
+import { environment } from '../../../environments/environment';
 
 const PAGE_SIZE = 40;
 /** Espera después de la última tecla antes de buscar en SEPA. */
@@ -81,6 +82,7 @@ const SEARCH_DELAY_MS = 750;
       background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); color: var(--text);
       font-size: 0.92rem; line-height: 1.5;
     }
+    .demo-limit .real-link { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; font-weight: 700; color: var(--danger); }
     .demo-limit .ico {
       flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
       background: var(--danger); color: #fff;
@@ -119,6 +121,9 @@ const SEARCH_DELAY_MS = 750;
               </span>
               Podés consultar hasta {{ limit }} productos por rubro (los más vendidos).
               La versión completa trae <strong>todo el catálogo de SEPA</strong>: miles de productos y precios de cada provincia.
+              @if (realAppUrl) {
+                <a class="real-link" [href]="realAppUrl" target="_blank" rel="noopener">Probá la versión completa gratis <app-icon name="external" [size]="14" /></a>
+              }
             </span>
           </div>
         }
@@ -315,6 +320,7 @@ const SEARCH_DELAY_MS = 750;
 })
 export class Prices implements OnInit {
   protected readonly ref = inject(ReferenceCatalog);
+  protected readonly realAppUrl = environment.realAppUrl;
   protected readonly auth = inject(AuthService);
   private readonly catalog = inject(CatalogStore);
   private readonly catalogApi = inject(CatalogApi);

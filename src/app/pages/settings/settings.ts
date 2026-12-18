@@ -43,6 +43,7 @@ export class Settings {
   private readonly db = inject(DemoDb);
   protected readonly catalog = inject(CatalogStore);
   protected readonly demo = environment.demo;
+  protected readonly realAppUrl = environment.realAppUrl;
   protected readonly emojis = EMOJIS;
   protected iconLabel(key: string): string {
     return CATEGORY_ICONS[key]?.label ?? key;

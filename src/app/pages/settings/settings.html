@@ -136,10 +136,17 @@
         <h2>Modo demo</h2>
         <p class="muted small">
           Estás usando la demo: los datos (productos, ventas, caja y fiado) se guardan solo en este navegador. Podés probar todo sin miedo y volver a
-          empezar cuando quieras.
+          empezar cuando quieras. Para usarlo en tu negocio, con tus datos guardados en la nube, creá tu cuenta en la versión real (tiene período de prueba).
         </p>
       </div>
-      <button type="button" class="btn btn-danger" (click)="resetDemo()"><app-icon name="refresh" [size]="18" /> Reiniciar datos de ejemplo</button>
+      <div class="row wrap">
+        @if (realAppUrl) {
+          <a class="btn btn-primary" [href]="realAppUrl" target="_blank" rel="noopener" title="Tu cuenta, tus datos en la nube y período de prueba gratis">
+            <app-icon name="external" [size]="18" /> Ir a la versión real
+          </a>
+        }
+        <button type="button" class="btn btn-danger" (click)="resetDemo()"><app-icon name="refresh" [size]="18" /> Reiniciar datos de ejemplo</button>
+      </div>
     </section>
   }
 </div>

@@ -45,6 +45,14 @@ const NAV: NavItem[] = [
       @if (demo) {
         <span class="demo-pill" title="Modo demo: los datos se guardan solo en este navegador">DEMO</span>
       }
+      @if (realAppUrl) {
+        <!-- Como el selector de sucursal de la app real: arriba y con el texto siempre adentro. -->
+        <a class="real-chip" [href]="realAppUrl" target="_blank" rel="noopener" title="Benqui Go real: tu cuenta, tus datos en la nube y período de prueba gratis">
+          <app-icon name="external" [size]="16" />
+          <span class="real-name">Versión real</span>
+          <span class="real-sub">Probá gratis</span>
+        </a>
+      }
       <div class="items-wrap">
       <div #navItems class="items" data-tour="nav">
         @for (item of nav(); track item.path; let i = $index) {
@@ -118,6 +126,12 @@ const NAV: NavItem[] = [
               <span>Reiniciar</span>
             </button>
           }
+          @if (realAppUrl) {
+            <a class="more-item real-link" [href]="realAppUrl" target="_blank" rel="noopener" (click)="moreOpen.set(false)">
+              <span class="mi-icon"><app-icon name="external" [size]="22" /></span>
+              <span>Versión real</span>
+            </a>
+          }
           <button type="button" class="more-item" (click)="moreOpen.set(false); logout()">
             <span class="mi-icon"><app-icon name="logout" [size]="22" /></span>
             <span>Salir</span>
@@ -140,6 +154,7 @@ export class Shell {
   protected readonly cash = inject(CashStore);
   private readonly db = inject(DemoDb);
   protected readonly demo = environment.demo;
+  protected readonly realAppUrl = environment.realAppUrl;
 
   protected readonly nav = computed(() =>
     NAV.filter((n) => (!n.admin || this.auth.isAdmin()) && (!n.needsReference || !!environment.referenceCatalog.demoKey)),

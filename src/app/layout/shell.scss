@@ -273,12 +273,22 @@
 }
 
 // Pantallas bajas (notebooks de 768 px o menos): los botones de abajo solo con ícono.
+// Pantallas medianas (hasta 820 px de alto): sin la etiqueta DEMO ni las iniciales, para que entren
+// todas las opciones y el acceso a la versión real sin desplazar el menú.
+@media (max-height: 820px) and (min-width: 721px) {
+  .rail .demo-pill,
+  .rail .avatar {
+    display: none;
+  }
+}
+
 @media (max-height: 760px) and (min-width: 721px) {
   .demo-pill,
   .avatar {
     display: none;
   }
-  .item.small .label {
+  .item.small .label,
+  .real-chip .real-sub {
     display: none;
   }
   .item.small {
@@ -345,5 +355,79 @@
     flex-direction: row;
     width: auto;
     margin: 0;
+  }
+}
+
+// Acceso a la versión real del producto (escritorio): arriba, como el selector de sucursal de la app
+// real. Ámbar suave sin relleno, con el texto siempre adentro y un borde que late apenas.
+.real-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 4px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fcd34d;
+  text-decoration: none;
+  flex-shrink: 0;
+  animation: real-glow 3s ease-in-out infinite;
+  transition: background 0.15s;
+  // Celular: el acceso está en el menú "Más".
+  @media (max-width: 720px) {
+    display: none;
+  }
+  .real-name {
+    font-size: 0.68rem;
+    font-weight: 800;
+    line-height: 1.15;
+    text-align: center;
+  }
+  .real-sub {
+    font-size: 0.6rem;
+    font-weight: 600;
+    line-height: 1.1;
+    color: #fde68a;
+    opacity: 0.85;
+    text-align: center;
+  }
+  &:hover,
+  &:focus-visible {
+    background: rgba(251, 191, 36, 0.22);
+    color: #fde68a;
+    animation-play-state: paused;
+  }
+  &:focus-visible {
+    outline: 2px solid #fcd34d;
+    outline-offset: 2px;
+  }
+}
+@keyframes real-glow {
+  0%,
+  100% {
+    border-color: rgba(251, 191, 36, 0.5);
+    box-shadow: none;
+  }
+  50% {
+    border-color: rgba(251, 191, 36, 0.9);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .real-chip {
+    animation: none;
+  }
+}
+.more-item.real-link {
+  text-decoration: none;
+  color: #b45309;
+  font-weight: 700;
+  .mi-icon {
+    background: rgba(251, 191, 36, 0.16);
+    color: #b45309;
+    box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55);
   }
 }

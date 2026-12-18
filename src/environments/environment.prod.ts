@@ -4,6 +4,8 @@ export const environment = {
   production: true,
   /** true: funciona sin servidor, con datos de ejemplo en el navegador (localStorage). */
   demo: true,
+  /** Versión real del producto (cuenta propia, período de prueba y suscripción). Vacío = sin links. */
+  realAppUrl: 'https://benqui-go.vercel.app/',
   /** API publicada (HTTPS: el demo en Vercel no puede llamar a http://localhost). */
   apiUrl: 'https://benqui-go-api.vercel.app/api',
   /**
